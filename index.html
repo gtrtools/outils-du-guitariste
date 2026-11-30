@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
   <!-- Changer la version des fichiers modifiés à chaque mise en ligne. -->
-  <link rel="stylesheet" href="style.css?v=20261127-29">
+  <link rel="stylesheet" href="style.css?v=20261130-37">
   <style id="progression-print-styles">
     #progression-print { display: none; width: 100%; color: #000; background: #fff; font: 11pt Arial, sans-serif; }
     #progression-print h1 { margin: 0 0 5mm; color: #000; font: bold 20pt Arial, sans-serif; letter-spacing: normal; text-align: center; }
@@ -21,6 +21,7 @@
     #progression-print .print-row { display: flex; flex-wrap: wrap; margin-bottom: 2mm; break-inside: avoid; }
     #progression-print .print-measure { display: flex; flex: 0 0 auto; width: max-content; min-width: 32mm; max-width: 100%; min-height: 10mm; color: #000; break-inside: avoid; }
     #progression-print .print-meter { display: flex; flex-direction: column; justify-content: center; padding: 0 1mm; font: bold 10pt/1 Arial, sans-serif; text-align: center; }
+    #progression-print .print-tempo { align-self: center; padding: 0 1mm; white-space: nowrap; font: bold 8pt Arial, sans-serif; }
     #progression-print .print-beats { display: grid; grid-template-columns: repeat(var(--beat-count), minmax(max-content, 1fr)); flex: 1; align-items: center; min-width: 0; }
     #progression-print .print-beats span { padding: 0 1mm; text-align: left; white-space: nowrap; font-weight: bold; font-size: 10pt; }
     #progression-print .print-barline { position: relative; flex: 0 0 6px; color: #000; }
@@ -342,17 +343,47 @@
     </section>
     <section class="dictionary progression" id="progression-panel" aria-label="Suites d’accords" tabindex="-1" hidden>
       <h2>Écrire des suites d’accords</h2>
-      <p class="dictionary-intro">Cliquez dans une mesure pour choisir un accord. Il dure jusqu’au prochain accord, même dans la mesure suivante.</p>
-      <details class="explanation-theory" id="progression-information" open>
-        <summary>Informations sur la suite</summary>
+      <div class="position-tabs" role="tablist" aria-label="Écriture de la suite">
+        <button class="position-tab progression-tab" id="progression-info-tab" type="button" role="tab" aria-selected="true" aria-controls="progression-info-panel">Informations de la grille</button>
+        <button class="position-tab progression-tab" id="progression-editor-tab" type="button" role="tab" aria-selected="false" aria-controls="progression-editor-panel" tabindex="-1">Écrire la suite</button>
+        <button class="position-tab progression-tab" id="progression-player-tab" type="button" role="tab" aria-selected="false" aria-controls="progression-player-panel" tabindex="-1">Player</button>
+      </div>
+      <div id="progression-info-panel" role="tabpanel" aria-labelledby="progression-info-tab">
+        <div class="progression-saves">
+          <div class="progression-actions progression-file-actions">
+            <button class="progression-button progression-primary" id="progression-save" type="button">Enregistrer la suite</button>
+            <button class="progression-button" id="progression-new" type="button">Nouvelle suite</button>
+            <button class="progression-button" id="progression-export" type="button">Exporter en PDF</button>
+            <button class="progression-button" id="progression-export-musicxml" type="button">Exporter en MusicXML</button>
+          </div>
+          <label for="progression-saved">Suites enregistrées sur cet appareil</label>
+          <div class="progression-actions">
+            <select id="progression-saved" aria-label="Suites enregistrées"></select>
+            <button class="progression-button" id="progression-load" type="button">Charger</button>
+            <button class="progression-button" id="progression-delete" type="button">Supprimer</button>
+          </div>
+          <p class="chord-theory">Les suites sont enregistrées uniquement sur cet appareil et dans ce navigateur.</p>
+          <p class="progression-status" id="progression-status" role="status" aria-live="polite"></p>
+          <div class="progression-actions" id="progression-musicxml-download-container" hidden>
+            <a class="progression-button" id="progression-musicxml-download" download>Télécharger le fichier MusicXML</a>
+          </div>
+        </div>
         <div class="progression-fields">
-          <label for="progression-name">Nom de la suite
+          <label for="progression-name">Nom du morceau
             <input id="progression-name" type="text" maxlength="100" placeholder="Ma suite d’accords" autocomplete="off">
           </label>
           <label for="progression-artist">Artiste (facultatif)
             <input id="progression-artist" type="text" maxlength="100" placeholder="Nom de l’artiste" autocomplete="off">
           </label>
-          <label for="progression-meter">Signature rythmique
+          <label for="progression-capo">Capodastre
+            <select id="progression-capo"></select>
+          </label>
+        </div>
+      </div>
+      <div id="progression-editor-panel" role="tabpanel" aria-labelledby="progression-editor-tab" hidden>
+      <p class="dictionary-intro">Cliquez dans une mesure pour choisir un accord. Il dure jusqu’au prochain accord, même dans la mesure suivante. Cliquez au début d’une mesure pour régler la reprise, la signature ou le tempo.</p>
+        <div class="progression-fields">
+          <label for="progression-meter">Signature rythmique initiale
             <select id="progression-meter">
               <option value="4/4">4/4</option>
               <option value="3/4">3/4</option>
@@ -363,36 +394,30 @@
               <option value="12/8">12/8</option>
             </select>
           </label>
-          <label for="progression-capo">Capodastre
-            <select id="progression-capo"></select>
-          </label>
         </div>
-      </details>
       <p class="chord-theory" id="progression-meter-help"></p>
       <details class="explanation-theory">
         <summary>Utilisation</summary>
         <p class="chord-theory">Utilisez le bouton + sous une mesure pour en ajouter une après celle-ci.</p>
-        <p class="chord-theory">Cliquez sur les barres aux extrémités des mesures pour ajouter ou retirer une reprise.</p>
+        <p class="chord-theory">Cliquez sur la barre au début d’une mesure pour régler le début de reprise, la signature ou le tempo. La signature et le tempo s’appliquent jusqu’au prochain changement ; effacez le tempo pour reprendre la valeur précédente. Avant le premier changement, le tempo est celui du Player. Les parties peuvent être réduites.</p>
+        <p class="chord-theory">Cliquez sur la barre à droite d’une mesure pour ajouter ou retirer une fin de reprise.</p>
         <p class="chord-theory">Utilisez ↵ après une mesure pour commencer une nouvelle ligne, puis ↑ sur la mesure suivante pour annuler ce retour.</p>
         <p class="chord-theory">L’export MusicXML contient la partition et une tablature avec des doigtés calculés automatiquement ; certaines notes non essentielles peuvent être omises. Le capodastre ne transpose pas les accords ; les cases sont comptées depuis le capodastre.</p>
-        <p class="chord-theory">Le lecteur utilise des échantillons de guitare nylon, de guitare acoustique et de piano. Il peut jouer toute la suite, une partie ou une plage de mesures, une fois ou indéfiniment. Les reprises sont respectées pour la suite entière ou une partie, mais ignorées pour une plage de mesures. Modifier la suite arrête la lecture.</p>
+        <p class="chord-theory">Le lecteur peut jouer toute la suite, les parties sélectionnées ou une plage de mesures, une fois ou indéfiniment. Les reprises sont respectées pour la suite entière ou les parties sélectionnées, mais ignorées pour une plage de mesures. Modifier la suite arrête la lecture.</p>
+        <p class="chord-theory">Dans le Player, cliquez ou appuyez sur deux mesures pour choisir une plage continue.</p>
         <p class="chord-theory">Le métronome est facultatif. Le tempo en BPM compte les temps indiqués ci-dessus : en 6/8, 9/8 et 12/8, il compte les noires pointées.</p>
+        <p class="chord-theory">Si un tempo est défini sur la première mesure, le modifier dans le Player modifie aussi la suite. Sinon, le tempo initial est un réglage du Player et n’est pas enregistré avec la suite. Il sert de tempo initial aux exports MusicXML contenant des changements de tempo.</p>
         <p class="chord-theory">Sons : FluidR3_GM de Frank Wen et contributeurs, conversion MP3 par Benjamin Gleitzman, <a href="https://creativecommons.org/licenses/by/3.0/us/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>. <a href="assets/sounds/LICENSE.txt" target="_blank" rel="noopener noreferrer">Crédits et licence</a>.</p>
       </details>
+      <div id="progression-parts" aria-label="Parties de la suite"></div>
+      <button class="progression-button" id="progression-add-part" type="button">+ Ajouter une partie</button>
+      </div>
+      <div id="progression-player-panel" role="tabpanel" aria-labelledby="progression-player-tab" hidden>
       <section class="progression-player" aria-labelledby="progression-player-title">
-        <div class="progression-player-header">
-          <h3 id="progression-player-title">Player</h3>
-          <div class="progression-actions progression-player-controls">
-            <button class="progression-button progression-primary progression-player-control" id="progression-play" type="button" aria-label="Lecture" title="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18l14-9z"></path></svg></button>
-            <button class="progression-button progression-player-control" id="progression-pause" type="button" aria-label="Pause" title="Pause" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zm8 0h4v16h-4z"></path></svg></button>
-            <button class="progression-button progression-player-control" id="progression-stop" type="button" aria-label="Arrêt" title="Arrêt" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z"></path></svg></button>
-          </div>
-        </div>
-        <details class="progression-player-settings">
-          <summary>Réglages</summary>
+        <div class="progression-player-settings">
           <div class="progression-player-settings-content">
             <div class="progression-fields">
-              <label for="progression-tempo">Tempo (BPM)
+              <label for="progression-tempo">Tempo initial (BPM)
                 <input id="progression-tempo" type="number" min="40" max="240" step="1" value="100" inputmode="numeric">
               </label>
               <label for="progression-instrument">Son
@@ -403,61 +428,67 @@
                 </select>
               </label>
             </div>
-            <label class="progression-loop-toggle"><input id="progression-metronome" type="checkbox"> Métronome</label>
-            <label class="progression-loop-toggle"><input id="progression-repeat" type="checkbox"> Répéter indéfiniment</label>
             <div class="progression-fields">
               <label for="progression-scope">À jouer
                 <select id="progression-scope">
                   <option value="all">Toute la suite</option>
-                  <option value="part">Une partie</option>
-                  <option value="range">Une plage de mesures</option>
+                  <option value="parts">Parties sélectionnées</option>
+                  <option value="range">Sélectionner les mesures de départ et de fin sur la grille</option>
                 </select>
-              </label>
-              <label id="progression-player-part-field" for="progression-player-part" hidden>Partie
-                <select id="progression-player-part"></select>
+                <span class="progression-scope-help" id="progression-scope-help" hidden>Sélectionnez les mesures de départ et de fin sur la grille.</span>
               </label>
             </div>
+            <fieldset id="progression-player-part-field" class="progression-player-parts" hidden><legend>Parties à jouer</legend><div id="progression-player-parts"></div></fieldset>
             <div class="progression-fields" id="progression-loop-range" hidden>
-              <label for="progression-loop-start">De la mesure
-                <select id="progression-loop-start"></select>
-              </label>
-              <label for="progression-loop-end">À la mesure
-                <select id="progression-loop-end"></select>
-              </label>
+              <button class="progression-button progression-range-select" id="progression-range-select" type="button">Choisir sur la grille</button>
             </div>
           </div>
-        </details>
+        </div>
+        <div class="progression-player-header">
+          <h3 id="progression-player-title">Player</h3>
+          <div class="progression-actions progression-player-controls">
+            <button class="progression-button progression-primary progression-player-control" id="progression-play" type="button" aria-label="Lecture" title="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18l14-9z"></path></svg></button>
+            <button class="progression-button progression-player-control" id="progression-pause" type="button" aria-label="Pause" title="Pause" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zm8 0h4v16h-4z"></path></svg></button>
+            <button class="progression-button progression-player-control" id="progression-stop" type="button" aria-label="Arrêt" title="Arrêt" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z"></path></svg></button>
+          </div>
+          <label class="progression-loop-toggle"><input id="progression-metronome" type="checkbox"> Métronome</label>
+          <label class="progression-loop-toggle"><input id="progression-repeat" type="checkbox"> Répéter indéfiniment</label>
+        </div>
         <p class="chord-theory" id="progression-player-position"></p>
         <p class="progression-status" id="progression-player-status" role="status" aria-live="polite"></p>
       </section>
-      <div id="progression-parts" aria-label="Parties de la suite"></div>
-      <button class="progression-button" id="progression-add-part" type="button">+ Ajouter une partie</button>
-      <div class="progression-saves">
-        <div class="progression-actions progression-file-actions">
-          <button class="progression-button progression-primary" id="progression-save" type="button">Enregistrer la suite</button>
-          <button class="progression-button" id="progression-new" type="button">Nouvelle suite</button>
-          <button class="progression-button" id="progression-export" type="button">Exporter en PDF</button>
-          <button class="progression-button" id="progression-export-musicxml" type="button">Exporter en MusicXML</button>
-        </div>
-        <label for="progression-saved">Suites enregistrées sur cet appareil</label>
-        <div class="progression-actions">
-          <select id="progression-saved" aria-label="Suites enregistrées"></select>
-          <button class="progression-button" id="progression-load" type="button">Charger</button>
-          <button class="progression-button" id="progression-delete" type="button">Supprimer</button>
-        </div>
-        <p class="chord-theory">Les suites sont enregistrées uniquement sur cet appareil et dans ce navigateur.</p>
-        <p class="progression-status" id="progression-status" role="status" aria-live="polite"></p>
-        <div class="progression-actions" id="progression-musicxml-download-container" hidden>
-          <a class="progression-button" id="progression-musicxml-download" download>Télécharger le fichier MusicXML</a>
-        </div>
+      <p class="chord-theory player-score-help">Choisissez deux mesures sur la grille pour lire une plage. Si nécessaire, faites défiler horizontalement.</p>
+      <p class="progression-status" id="progression-range-hint" role="status" aria-live="polite"></p>
+      <div id="progression-player-grid" aria-label="Grille à lire"></div>
       </div>
     </section>
+    <dialog class="chord-dialog" id="progression-measure-dialog" aria-labelledby="progression-measure-dialog-title">
+      <form id="progression-measure-form" novalidate>
+        <h2 id="progression-measure-dialog-title">Début de mesure</h2>
+        <label class="progression-measure-repeat-label"><input id="progression-measure-repeat" type="checkbox"> Début de reprise</label>
+        <label class="progression-measure-field" for="progression-measure-meter">Signature rythmique
+          <select id="progression-measure-meter"></select>
+        </label>
+        <label class="progression-measure-field" for="progression-measure-tempo">Nouveau tempo (BPM)
+          <input id="progression-measure-tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="Conserver le tempo précédent">
+        </label>
+        <p class="chord-theory">Laissez le tempo vide pour conserver le tempo précédent ou celui du Player.</p>
+        <p class="progression-status" id="progression-measure-dialog-status" role="status" aria-live="polite"></p>
+        <div class="progression-actions">
+          <button class="progression-button" id="progression-measure-cancel" type="button">Annuler</button>
+          <button class="progression-button progression-primary" type="submit">OK</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="chord-dialog" id="progression-chord-dialog" aria-labelledby="progression-chord-title">
-      <button class="dialog-close" id="progression-chord-close" type="button">Fermer</button>
+      <div class="progression-chord-dialog-actions">
+        <button class="dialog-close" id="progression-chord-close" type="button">Fermer</button>
+        <button class="dialog-close" id="progression-chord-confirm" type="button">OK</button>
+      </div>
       <h2 id="progression-chord-title">Choisir un accord</h2>
       <label class="progression-search-label" for="progression-chord-search">Tapez un accord</label>
       <input id="progression-chord-search" type="search" placeholder="Ex. Am, C/G, Fadd9/C" autocomplete="off">
-      <p class="chord-theory">Choisissez un accord proposé. Pour indiquer une basse, ajoutez / puis sa note, par exemple C/G.</p>
+      <p class="chord-theory">Choisissez un accord proposé ou saisissez un accord complet et validez avec OK ou en cliquant hors de la fenêtre. Pour indiquer une basse, ajoutez / puis sa note, par exemple C/G.</p>
       <div class="quality-tabs progression-suggestions" id="progression-chord-suggestions" aria-label="Accords proposés"></div>
       <p class="progression-status" id="progression-chord-status" role="status" aria-live="polite"></p>
       <div class="progression-actions">
@@ -482,7 +513,7 @@
   <section id="progression-print" aria-label="Suite d’accords à imprimer"></section>
 
   <script src="vendor/html2pdf.bundle.min.js?v=0.14.0"></script>
-  <script src="app.js?v=20261127-37"></script>
+  <script src="app.js?v=20261130-48"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" })

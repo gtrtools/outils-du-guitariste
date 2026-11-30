@@ -1337,7 +1337,9 @@ function initializeProgressions() {
   const previousStorageKey = "outils-guitariste-progressions-v2";
   const thirdStorageKey = "outils-guitariste-progressions-v3";
   const fourthStorageKey = "outils-guitariste-progressions-v4";
-  const storageKey = "outils-guitariste-progressions-v5";
+  const fifthStorageKey = "outils-guitariste-progressions-v5";
+  const sixthStorageKey = "outils-guitariste-progressions-v6";
+  const storageKey = "outils-guitariste-progressions-v7";
   const meters = {
     "2/4": { beats: 2, unit: "une noire" },
     "3/4": { beats: 3, unit: "une noire" },
@@ -1348,7 +1350,6 @@ function initializeProgressions() {
     "12/8": { beats: 4, unit: "une noire pointée (3 croches)" }
   };
   const nameInput = document.querySelector("#progression-name");
-  const information = document.querySelector("#progression-information");
   const artistInput = document.querySelector("#progression-artist");
   const meterInput = document.querySelector("#progression-meter");
   const capoInput = document.querySelector("#progression-capo");
@@ -1364,46 +1365,118 @@ function initializeProgressions() {
   const chordSuggestions = document.querySelector("#progression-chord-suggestions");
   const chordStatus = document.querySelector("#progression-chord-status");
   const clearChordButton = document.querySelector("#progression-chord-clear");
+  const measureDialog = document.querySelector("#progression-measure-dialog");
+  const measureDialogTitle = document.querySelector("#progression-measure-dialog-title");
+  const measureRepeat = document.querySelector("#progression-measure-repeat");
+  const measureMeter = document.querySelector("#progression-measure-meter");
+  const measureTempo = document.querySelector("#progression-measure-tempo");
+  const measureDialogStatus = document.querySelector("#progression-measure-dialog-status");
   const printElement = document.querySelector("#progression-print");
   const musicXmlDownloadContainer = document.querySelector("#progression-musicxml-download-container");
   const musicXmlDownload = document.querySelector("#progression-musicxml-download");
   const tempoInput = document.querySelector("#progression-tempo");
+  let playerFallbackTempo = tempoInput.value;
   const instrumentInput = document.querySelector("#progression-instrument");
   const metronomeInput = document.querySelector("#progression-metronome");
   const repeatInput = document.querySelector("#progression-repeat");
   const scopeInput = document.querySelector("#progression-scope");
+  const scopeHelp = document.querySelector("#progression-scope-help");
   const playerPartField = document.querySelector("#progression-player-part-field");
-  const playerPart = document.querySelector("#progression-player-part");
+  const playerParts = document.querySelector("#progression-player-parts");
+  const playerGrid = document.querySelector("#progression-player-grid");
   const loopRange = document.querySelector("#progression-loop-range");
-  const loopStart = document.querySelector("#progression-loop-start");
-  const loopEnd = document.querySelector("#progression-loop-end");
+  const rangeSelectButton = document.querySelector("#progression-range-select");
+  const rangeHint = document.querySelector("#progression-range-hint");
   const playButton = document.querySelector("#progression-play");
   const pauseButton = document.querySelector("#progression-pause");
   const stopButton = document.querySelector("#progression-stop");
   const playerStatus = document.querySelector("#progression-player-status");
   const playerPosition = document.querySelector("#progression-player-position");
-  const playerSettings = document.querySelector(".progression-player-settings");
   let playback = null;
+  let rangeDraft = null;
+  let rangeStart = 0;
+  let rangeEnd = 0;
+  let measureCount = 0;
+  let previousScope = scopeInput.value;
   const soundBanks = new Map();
   let musicXmlUrl = null;
   let current = newProgression();
   let baseline = snapshot(current);
   let savedVersion = null;
   let selectedBeat = null;
-  const widePlayer = window.matchMedia("(min-width: 700px)");
-  let mobileSettingsOpen = false;
-  if (widePlayer.matches) playerSettings.open = true;
-  widePlayer.addEventListener("change", event => {
-    if (event.matches) {
-      mobileSettingsOpen = playerSettings.open;
-      playerSettings.open = true;
-    } else {
-      playerSettings.open = mobileSettingsOpen;
-    }
+  let selectedMeasure = null;
+  const collapsedParts = new WeakSet();
+  const selectedParts = new Set();
+  const knownParts = new WeakSet();
+  const progressionTabs = [...document.querySelectorAll(".progression-tab")];
+  function showProgressionTab(tab) {
+    progressionTabs.forEach(button => {
+      const selected = button === tab;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      document.getElementById(button.getAttribute("aria-controls")).hidden = !selected;
+    });
+  }
+  progressionTabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => showProgressionTab(tab));
+    tab.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? progressionTabs.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + progressionTabs.length) % progressionTabs.length;
+      showProgressionTab(progressionTabs[next]);
+      progressionTabs[next].focus();
+    });
   });
-
   function newMeasure(meter) {
-    return { beats: Array(meters[meter].beats).fill(null), repeatStart: false, repeatEnd: false, breakAfter: false };
+    return { beats: Array(meters[meter].beats).fill(null), meter: null, tempo: null, repeatStart: false, repeatEnd: false, breakAfter: false };
+  }
+
+  function effectiveMeters() {
+    let active = current.meter;
+    return current.parts.flatMap(part => part.measures.map(measure => {
+      if (measure.meter) active = measure.meter;
+      return active;
+    }));
+  }
+
+  function effectiveTempos(initial = null) {
+    let active = initial;
+    return current.parts.flatMap(part => part.measures.map(measure => {
+      if (measure.tempo !== null) active = measure.tempo;
+      return active;
+    }));
+  }
+
+  function measureIndications(measure, meter, first) {
+    const descriptions = [];
+    if (first || measure.meter) descriptions.push(meter);
+    if (measure.tempo !== null) descriptions.push(`${measure.tempo} BPM`);
+    else if (first) {
+      descriptions.push(tempoInput.value && tempoInput.validity.valid
+        ? `${Number(tempoInput.value)} BPM` : "Tempo initial invalide");
+    }
+    return descriptions.join(" · ");
+  }
+
+  function changeMeter(start, value, initial = false) {
+    const bars = current.parts.flatMap(part => part.measures);
+    const oldMeters = effectiveMeters();
+    const nextMeters = [...oldMeters];
+    let active = value;
+    for (let index = start; index < bars.length; index++) {
+      if ((initial || index > start) && bars[index].meter) break;
+      nextMeters[index] = active;
+    }
+    if (bars.some((bar, index) => bar.beats.slice(meters[nextMeters[index]].beats).some(Boolean)) &&
+        !window.confirm("Ce changement supprimera les accords sur les temps qui disparaissent. Continuer ?")) return false;
+    if (initial) current.meter = value;
+    else bars[start].meter = value === (start ? oldMeters[start - 1] : current.meter) ? null : value;
+    bars.forEach((bar, index) => {
+      const count = meters[nextMeters[index]].beats;
+      bar.beats = Array.from({ length: count }, (_, beat) => bar.beats[beat] || null);
+    });
+    return true;
   }
 
   function newPart(meter, number) {
@@ -1431,6 +1504,10 @@ function initializeProgressions() {
 
   function markChanged() {
     if (playback) stopPlayback("Lecture arrêtée : la suite a été modifiée.");
+    if (rangeDraft) {
+      cancelRangeSelection();
+      rangeHint.textContent = "Sélection annulée : la suite a été modifiée.";
+    }
     clearMusicXmlDownload();
     status.textContent = hasChanges() ? "Modifications non enregistrées." : "";
   }
@@ -1466,11 +1543,18 @@ function initializeProgressions() {
     }
     if (version >= 3 && (!Number.isInteger(item.capo) || item.capo < 0 || item.capo > 24)) return false;
     if (version >= 4 && typeof item.artist !== "string") return false;
+    let activeMeter = item.meter;
     return Array.isArray(item.parts) && item.parts.length > 0 &&
       item.parts.every(part => part && typeof part.name === "string" && Array.isArray(part.measures) &&
-        part.measures.length > 0 && part.measures.every(measure => measure &&
-          validBeats(measure.beats, count, version) && typeof measure.repeatStart === "boolean" &&
-          typeof measure.repeatEnd === "boolean" && (version < 3 || typeof measure.breakAfter === "boolean")));
+        part.measures.length > 0 && part.measures.every(measure => {
+          if (!measure || (version >= 6 && measure.meter !== null && !Object.prototype.hasOwnProperty.call(meters, measure.meter))) return false;
+          if (version >= 7 && measure.tempo !== null &&
+              (!Number.isInteger(measure.tempo) || measure.tempo < 40 || measure.tempo > 240)) return false;
+          if (version >= 6 && measure.meter) activeMeter = measure.meter;
+          return validBeats(measure.beats, version >= 6 ? meters[activeMeter].beats : count, version) &&
+            typeof measure.repeatStart === "boolean" && typeof measure.repeatEnd === "boolean" &&
+            (version < 3 || typeof measure.breakAfter === "boolean");
+        }));
   }
 
   function readSaved() {
@@ -1479,11 +1563,15 @@ function initializeProgressions() {
       const previousRaw = localStorage.getItem(previousStorageKey);
       const thirdRaw = localStorage.getItem(thirdStorageKey);
       const fourthRaw = localStorage.getItem(fourthStorageKey);
+      const fifthRaw = localStorage.getItem(fifthStorageKey);
+      const sixthRaw = localStorage.getItem(sixthStorageKey);
       const raw = localStorage.getItem(storageKey);
       const legacy = legacyRaw === null ? [] : JSON.parse(legacyRaw);
       const previousData = previousRaw === null ? { items: [], deletedLegacyIds: [] } : JSON.parse(previousRaw);
       const thirdData = thirdRaw === null ? { items: [], deletedPreviousIds: [] } : JSON.parse(thirdRaw);
       const fourthData = fourthRaw === null ? { items: [], deletedPreviousIds: [] } : JSON.parse(fourthRaw);
+      const fifthData = fifthRaw === null ? { items: [], deletedPreviousIds: [] } : JSON.parse(fifthRaw);
+      const sixthData = sixthRaw === null ? { items: [], deletedPreviousIds: [] } : JSON.parse(sixthRaw);
       const data = raw === null ? { items: [], deletedPreviousIds: [] } : JSON.parse(raw);
       const validLegacy = Array.isArray(legacy) && legacy.every(item => validRecord(item, 1)) &&
         new Set(legacy.map(item => item.id)).size === legacy.length;
@@ -1497,10 +1585,16 @@ function initializeProgressions() {
       const validFourth = fourthData && Array.isArray(fourthData.items) && fourthData.items.every(item => validRecord(item, 4)) &&
         new Set(fourthData.items.map(item => item.id)).size === fourthData.items.length &&
         Array.isArray(fourthData.deletedPreviousIds) && fourthData.deletedPreviousIds.every(id => typeof id === "string");
-      const validData = data && Array.isArray(data.items) && data.items.every(item => validRecord(item, 5)) &&
+      const validFifth = fifthData && Array.isArray(fifthData.items) && fifthData.items.every(item => validRecord(item, 5)) &&
+        new Set(fifthData.items.map(item => item.id)).size === fifthData.items.length &&
+        Array.isArray(fifthData.deletedPreviousIds) && fifthData.deletedPreviousIds.every(id => typeof id === "string");
+      const validSixth = sixthData && Array.isArray(sixthData.items) && sixthData.items.every(item => validRecord(item, 6)) &&
+        new Set(sixthData.items.map(item => item.id)).size === sixthData.items.length &&
+        Array.isArray(sixthData.deletedPreviousIds) && sixthData.deletedPreviousIds.every(id => typeof id === "string");
+      const validData = data && Array.isArray(data.items) && data.items.every(item => validRecord(item, 7)) &&
         new Set(data.items.map(item => item.id)).size === data.items.length &&
         Array.isArray(data.deletedPreviousIds) && data.deletedPreviousIds.every(id => typeof id === "string");
-      if (!validLegacy || !validPrevious || !validThird || !validFourth || !validData) throw new Error("Format des suites enregistrées invalide.");
+      if (!validLegacy || !validPrevious || !validThird || !validFourth || !validFifth || !validSixth || !validData) throw new Error("Format des suites enregistrées invalide.");
       const older = [
         ...previousData.items,
         ...legacy.filter(item => !previousData.deletedLegacyIds.includes(item.id) &&
@@ -1511,10 +1605,20 @@ function initializeProgressions() {
         ...older.filter(item => !thirdData.deletedPreviousIds.includes(item.id) &&
           !thirdData.items.some(candidate => candidate.id === item.id))
       ];
-      const previous = [
+      const fourthAndOlder = [
         ...fourthData.items,
         ...thirdAndOlder.filter(item => !fourthData.deletedPreviousIds.includes(item.id) &&
           !fourthData.items.some(candidate => candidate.id === item.id))
+      ];
+      const fifthAndOlder = [
+        ...fifthData.items,
+        ...fourthAndOlder.filter(item => !fifthData.deletedPreviousIds.includes(item.id) &&
+          !fifthData.items.some(candidate => candidate.id === item.id))
+      ];
+      const previous = [
+        ...sixthData.items,
+        ...fifthAndOlder.filter(item => !sixthData.deletedPreviousIds.includes(item.id) &&
+          !sixthData.items.some(candidate => candidate.id === item.id))
       ];
       const saved = [
         ...data.items,
@@ -1557,36 +1661,195 @@ function initializeProgressions() {
   }
 
   function refreshLoopOptions() {
-    const oldCount = loopEnd.options.length;
-    const oldStart = Number(loopStart.value);
-    const oldEnd = Number(loopEnd.value);
-    const oldPart = Number(playerPart.value);
-    playerPart.replaceChildren();
+    const oldCount = measureCount;
+    playerParts.replaceChildren();
     current.parts.forEach((part, index) => {
-      const option = document.createElement("option");
-      option.value = String(index);
-      option.textContent = part.name.trim() || `Partie ${index + 1}`;
-      playerPart.appendChild(option);
+      if (!knownParts.has(part)) {
+        knownParts.add(part);
+        selectedParts.add(part);
+      }
+      const label = document.createElement("label");
+      label.className = "progression-loop-toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selectedParts.has(part);
+      checkbox.disabled = Boolean(playback);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) selectedParts.add(part);
+        else selectedParts.delete(part);
+        renderPlayerGrid();
+      });
+      label.append(checkbox, document.createTextNode(part.name.trim() || `Partie ${index + 1}`));
+      playerParts.appendChild(label);
     });
-    playerPart.value = String(Math.min(oldPart || 0, current.parts.length - 1));
-    const measures = current.parts.flatMap((part, partIndex) => part.measures.map(() =>
-      part.name.trim() || `Partie ${partIndex + 1}`));
-    loopStart.replaceChildren();
-    loopEnd.replaceChildren();
-    measures.forEach((name, index) => {
-      const option = document.createElement("option");
-      option.value = String(index);
-      option.textContent = `Mesure ${index + 1} · ${name}`;
-      loopStart.appendChild(option);
-      loopEnd.appendChild(option.cloneNode(true));
-    });
-    loopStart.value = String(Math.min(oldStart || 0, measures.length - 1));
-    const end = oldCount === 0 || oldEnd === oldCount - 1 ? measures.length - 1 : oldEnd;
-    loopEnd.value = String(Math.min(end, measures.length - 1));
+    measureCount = current.parts.reduce((count, part) => count + part.measures.length, 0);
+    rangeStart = Math.min(rangeStart, measureCount - 1);
+    if (oldCount === 0 || rangeEnd === oldCount - 1) rangeEnd = measureCount - 1;
+    else rangeEnd = Math.min(rangeEnd, measureCount - 1);
+    renderPlayerGrid();
   }
+
+  function renderPlayerGrid() {
+    playerGrid.replaceChildren();
+    const activeMeters = effectiveMeters();
+    const activeTempos = effectiveTempos();
+    const start = rangeStart;
+    const end = rangeEnd;
+    let number = 0;
+    let previousMeter = null;
+    let previousTempo = null;
+    current.parts.forEach((part, partIndex) => {
+      const section = document.createElement("section");
+      section.className = "player-score-part";
+      const title = document.createElement("h3");
+      title.textContent = part.name.trim() || `Partie ${partIndex + 1}`;
+      const measures = document.createElement("div");
+      measures.className = "player-score-row";
+      part.measures.forEach(measure => {
+        const index = number++;
+        if (!rangeDraft && ((scopeInput.value === "parts" && !selectedParts.has(part)) ||
+            (scopeInput.value === "range" && (index < start || index > end)))) return;
+        const meter = activeMeters[index];
+        const tempo = activeTempos[index];
+        const shownTempo = measure.tempo !== null || tempo !== previousTempo ? tempo : null;
+        const element = createScoreMeasure(measure, meter, meter !== previousMeter, shownTempo);
+        previousMeter = meter;
+        previousTempo = tempo;
+        element.classList.add("progression-measure");
+        element.dataset.barIndex = String(index);
+        const selected = rangeDraft ? index === rangeDraft.first
+          : scopeInput.value === "range" && index >= start && index <= end;
+        element.classList.toggle("range-selected", selected);
+        element.setAttribute("role", "button");
+        element.setAttribute("aria-pressed", String(selected));
+        element.setAttribute("aria-disabled", String(Boolean(playback)));
+        element.tabIndex = playback ? -1 : 0;
+        const chordLabels = measure.beats.filter(Boolean).join(", ");
+        element.setAttribute("aria-label", `Mesure ${index + 1} · ${meter}${shownTempo !== null ? ` · ${shownTempo} BPM` : ""} · ${chordLabels || "aucun nouvel accord"}`);
+        measures.appendChild(element);
+        if (measure.breakAfter) {
+          const spacer = document.createElement("div");
+          spacer.className = "player-score-line-break";
+          spacer.setAttribute("aria-hidden", "true");
+          measures.appendChild(spacer);
+        }
+      });
+      if (measures.children.length) {
+        section.append(title, measures);
+        playerGrid.appendChild(section);
+      }
+    });
+  }
+
+  function updateScopeControls() {
+    playerPartField.hidden = scopeInput.value !== "parts";
+    loopRange.hidden = scopeInput.value !== "range";
+    scopeHelp.hidden = scopeInput.value !== "range";
+  }
+
+  function beginRangeSelection(restoreScope = scopeInput.value) {
+    if (playback || rangeDraft) return;
+    rangeDraft = { first: null, scope: restoreScope, start: rangeStart, end: rangeEnd };
+    scopeInput.value = "range";
+    previousScope = "range";
+    updateScopeControls();
+    rangeSelectButton.textContent = "Annuler la sélection";
+    rangeHint.textContent = "Choisissez la première mesure sur la grille.";
+    renderPlayerGrid();
+    setPlayerControls();
+  }
+
+  function cancelRangeSelection() {
+    if (!rangeDraft) return;
+    scopeInput.value = rangeDraft.scope;
+    previousScope = rangeDraft.scope;
+    rangeStart = Math.min(rangeDraft.start, measureCount - 1);
+    rangeEnd = Math.min(rangeDraft.end, measureCount - 1);
+    rangeDraft = null;
+    rangeSelectButton.textContent = "Choisir sur la grille";
+    rangeHint.textContent = "Sélection annulée.";
+    updateScopeControls();
+    renderPlayerGrid();
+    setPlayerControls();
+  }
+
+  function chooseRangeMeasure(index, focus) {
+    if (playback) return;
+    if (!rangeDraft) beginRangeSelection();
+    if (rangeDraft.first === null) {
+      rangeDraft.first = index;
+      rangeHint.textContent = `Mesure ${index + 1} choisie. Choisissez la dernière mesure.`;
+    } else {
+      const start = Math.min(rangeDraft.first, index);
+      const end = Math.max(rangeDraft.first, index);
+      rangeStart = start;
+      rangeEnd = end;
+      rangeDraft = null;
+      rangeSelectButton.textContent = "Choisir sur la grille";
+      rangeHint.textContent = `Plage sélectionnée : mesures ${start + 1} à ${end + 1}.`;
+    }
+    renderPlayerGrid();
+    setPlayerControls();
+    if (focus) {
+      const element = playerGrid.querySelector(`[data-bar-index="${index}"]`);
+      if (element) element.focus({ preventScroll: true });
+    }
+  }
+
+  let pressedMeasure = null;
+  let suppressMeasureClick = false;
+  playerGrid.addEventListener("pointerdown", event => {
+    const element = event.target.closest(".progression-measure");
+    if (!element || playback || !event.isPrimary || event.button !== 0) return;
+    pressedMeasure = { id: event.pointerId, index: Number(element.dataset.barIndex), x: event.clientX, y: event.clientY, time: performance.now(), type: event.pointerType, moved: false };
+  });
+  playerGrid.addEventListener("pointermove", event => {
+    if (pressedMeasure && event.pointerId === pressedMeasure.id &&
+        Math.hypot(event.clientX - pressedMeasure.x, event.clientY - pressedMeasure.y) > 10) pressedMeasure.moved = true;
+  });
+  playerGrid.addEventListener("pointerup", event => {
+    if (!pressedMeasure || event.pointerId !== pressedMeasure.id) return;
+    const press = pressedMeasure;
+    pressedMeasure = null;
+    if (press.moved) {
+      suppressMeasureClick = true;
+      setTimeout(() => { suppressMeasureClick = false; }, 0);
+      return;
+    }
+    if (performance.now() - press.time < 500) return;
+    suppressMeasureClick = true;
+    setTimeout(() => { suppressMeasureClick = false; }, 0);
+    chooseRangeMeasure(press.index, press.type === "mouse");
+  });
+  playerGrid.addEventListener("pointercancel", () => { pressedMeasure = null; });
+  playerGrid.addEventListener("contextmenu", event => {
+    if (pressedMeasure && pressedMeasure.type !== "mouse") event.preventDefault();
+  });
+  playerGrid.addEventListener("click", event => {
+    if (suppressMeasureClick) {
+      suppressMeasureClick = false;
+      return;
+    }
+    const element = event.target.closest(".progression-measure");
+    if (element) chooseRangeMeasure(Number(element.dataset.barIndex), true);
+  });
+  playerGrid.addEventListener("keydown", event => {
+    if (event.key === "Escape" && rangeDraft) {
+      event.preventDefault();
+      cancelRangeSelection();
+      return;
+    }
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const element = event.target.closest(".progression-measure");
+    if (!element) return;
+    event.preventDefault();
+    chooseRangeMeasure(Number(element.dataset.barIndex), true);
+  });
 
   function renderMeasures() {
     const meter = meters[current.meter];
+    const firstTempo = current.parts[0].measures[0].tempo;
+    tempoInput.value = firstTempo === null ? playerFallbackTempo : String(firstTempo);
     meterInput.value = current.meter;
     capoInput.value = String(current.capo);
     nameInput.value = current.name;
@@ -1594,6 +1857,7 @@ function initializeProgressions() {
     meterHelp.textContent = `${current.meter} : ${meter.beats} temps par mesure ; chaque temps vaut ${meter.unit}.`;
     partsElement.replaceChildren();
     let measureNumber = 0;
+    const activeMeters = effectiveMeters();
     current.parts.forEach((part, partIndex) => {
       const section = document.createElement("section");
       section.className = "progression-part";
@@ -1609,6 +1873,7 @@ function initializeProgressions() {
       partName.value = part.name;
       partName.addEventListener("input", () => {
         part.name = partName.value;
+        updateToggle();
         refreshLoopOptions();
         markChanged();
       });
@@ -1621,17 +1886,43 @@ function initializeProgressions() {
       removePart.disabled = current.parts.length === 1;
       removePart.addEventListener("click", () => {
         if (!window.confirm(`Supprimer la partie « ${part.name || partIndex + 1} » et toutes ses mesures ?`)) return;
+        const bars = current.parts.flatMap(section => section.measures);
+        const after = bars[bars.indexOf(part.measures[part.measures.length - 1]) + 1];
+        if (after && !after.meter) after.meter = activeMeters[bars.indexOf(after)];
+        const lastTempo = [...part.measures].reverse().find(measure => measure.tempo !== null);
+        if (after && after.tempo === null && lastTempo) {
+          after.tempo = lastTempo.tempo;
+        }
+        selectedParts.delete(part);
         current.parts.splice(partIndex, 1);
         renderMeasures();
         markChanged();
         document.querySelector("#progression-add-part").focus();
       });
       partHeading.append(partLabel, removePart);
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "progression-button progression-remove";
+      const updateToggle = () => {
+        const expanded = !collapsedParts.has(part);
+        toggle.textContent = expanded ? "Réduire" : "Développer";
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.setAttribute("aria-label", `${toggle.textContent} ${part.name.trim() || `la partie ${partIndex + 1}`}`);
+        measures.hidden = !expanded;
+      };
+      toggle.addEventListener("click", () => {
+        if (collapsedParts.has(part)) collapsedParts.delete(part);
+        else collapsedParts.add(part);
+        updateToggle();
+      });
+      partHeading.appendChild(toggle);
       const measures = document.createElement("div");
       measures.className = "progression-measures";
+      updateToggle();
       part.measures.forEach((measure, measureIndex) => {
         measureNumber++;
         const number = measureNumber;
+        const globalIndex = number - 1;
         const container = document.createElement("div");
         container.className = "progression-measure";
         container.setAttribute("aria-label", `Mesure ${number}`);
@@ -1646,8 +1937,13 @@ function initializeProgressions() {
         remove.setAttribute("aria-label", `Supprimer la mesure ${number}`);
         remove.disabled = part.measures.length === 1;
         remove.addEventListener("click", () => {
-          if ((measure.beats.some(Boolean) || measure.repeatStart || measure.repeatEnd || measure.breakAfter) &&
-              !window.confirm(`Supprimer la mesure ${number}, ses accords et ses reprises ?`)) return;
+          if ((measure.beats.some(Boolean) || measure.repeatStart || measure.repeatEnd || measure.breakAfter ||
+              measure.meter || measure.tempo !== null) &&
+              !window.confirm(`Supprimer la mesure ${number}, ses accords et ses réglages ?`)) return;
+          const bars = current.parts.flatMap(section => section.measures);
+          const after = bars[globalIndex + 1];
+          if (measure.meter && after && !after.meter) after.meter = activeMeters[globalIndex];
+          if (measure.tempo !== null && after && after.tempo === null) after.tempo = measure.tempo;
           part.measures.splice(measureIndex, 1);
           renderMeasures();
           markChanged();
@@ -1690,6 +1986,9 @@ function initializeProgressions() {
         }
         controls.append(lineBreak, remove);
         heading.append(title, controls);
+        const indications = document.createElement("div");
+        indications.className = "progression-measure-indications";
+        indications.textContent = measureIndications(measure, activeMeters[globalIndex], globalIndex === 0);
         const bar = document.createElement("div");
         bar.className = "progression-bar";
         const beats = document.createElement("div");
@@ -1724,8 +2023,15 @@ function initializeProgressions() {
           });
           return repeat;
         };
-        bar.append(repeatButton("start", "repeatStart", "Début de reprise"), beats,
-          repeatButton("end", "repeatEnd", "Fin de reprise"));
+        const start = document.createElement("button");
+        start.type = "button";
+        start.className = "progression-repeat progression-repeat-start";
+        start.setAttribute("aria-label", `Réglages du début de la mesure ${number}${measure.repeatStart ? ", début de reprise" : ""}`);
+        start.setAttribute("aria-haspopup", "dialog");
+        start.dataset.repeat = String(measure.repeatStart);
+        start.title = "Début de mesure : reprise, signature ou tempo";
+        start.addEventListener("click", () => openMeasureSettings(measure, globalIndex, number));
+        bar.append(start, beats, repeatButton("end", "repeatEnd", "Fin de reprise"));
         const addMeasure = document.createElement("button");
         addMeasure.type = "button";
         addMeasure.className = "progression-button progression-add-measure";
@@ -1733,13 +2039,13 @@ function initializeProgressions() {
         addMeasure.setAttribute("aria-label", `Ajouter une mesure après la mesure ${number}`);
         addMeasure.title = "Ajouter une mesure après celle-ci";
         addMeasure.addEventListener("click", () => {
-          part.measures.splice(measureIndex + 1, 0, newMeasure(current.meter));
+          part.measures.splice(measureIndex + 1, 0, newMeasure(activeMeters[globalIndex]));
           renderMeasures();
           markChanged();
           partsElement.querySelectorAll(".progression-part")[partIndex]
             .querySelectorAll(".progression-measure")[measureIndex + 1].querySelector(".progression-beat").focus();
         });
-        container.append(heading, bar, addMeasure);
+        container.append(heading, indications, bar, addMeasure);
         measures.appendChild(container);
         if (measure.breakAfter) {
           const spacer = document.createElement("div");
@@ -1845,41 +2151,104 @@ function initializeProgressions() {
   });
   meterInput.addEventListener("change", () => {
     const nextMeter = meterInput.value;
-    const beats = meters[nextMeter].beats;
-    if (current.parts.some(part => part.measures.some(measure => measure.beats.slice(beats).some(Boolean))) &&
-        !window.confirm("Changer de signature supprimera les accords placés sur les temps qui disparaissent. Continuer ?")) {
-      meterInput.value = current.meter;
+    if (!changeMeter(0, nextMeter, true)) meterInput.value = current.meter;
+    else {
+      renderMeasures();
+      markChanged();
+    }
+  });
+  tempoInput.addEventListener("input", () => {
+    const firstMeasure = current.parts[0].measures[0];
+    if (firstMeasure.tempo === null) {
+      playerFallbackTempo = tempoInput.value;
+    } else if (tempoInput.value && tempoInput.validity.valid && Number(tempoInput.value) !== firstMeasure.tempo) {
+      firstMeasure.tempo = Number(tempoInput.value);
+      renderPlayerGrid();
+      markChanged();
+    }
+    const indications = partsElement.querySelector(".progression-measure-indications");
+    if (indications) {
+      indications.textContent = measureIndications(firstMeasure, effectiveMeters()[0], true);
+    }
+  });
+  function openMeasureSettings(measure, index, number) {
+    selectedMeasure = { measure, index };
+    const previousMeter = index ? effectiveMeters()[index - 1] : current.meter;
+    measureDialogTitle.textContent = `Début de la mesure ${number}`;
+    measureRepeat.checked = measure.repeatStart;
+    measureMeter.replaceChildren();
+    const inherit = document.createElement("option");
+    inherit.value = "";
+    inherit.textContent = `Conserver la signature précédente (${previousMeter})`;
+    measureMeter.appendChild(inherit);
+    Object.keys(meters).forEach(value => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      measureMeter.appendChild(option);
+    });
+    measureMeter.value = measure.meter || "";
+    measureTempo.value = measure.tempo === null ? "" : String(measure.tempo);
+    measureDialogStatus.textContent = "";
+    measureDialog.showModal();
+  }
+  document.querySelector("#progression-measure-cancel").addEventListener("click", () => measureDialog.close());
+  document.querySelector("#progression-measure-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const { measure, index } = selectedMeasure;
+    const tempo = measureTempo.value === "" ? null : Number(measureTempo.value);
+    if (measureTempo.validity.badInput || (tempo !== null && (!Number.isInteger(tempo) || tempo < 40 || tempo > 240))) {
+      measureDialogStatus.textContent = "Choisissez un tempo entier entre 40 et 240, ou laissez le champ vide.";
+      measureTempo.focus();
       return;
     }
-    current.meter = nextMeter;
-    current.parts.forEach(part => part.measures.forEach(measure => {
-      measure.beats = Array.from({ length: beats }, (_, index) => measure.beats[index] || null);
-    }));
-    renderMeasures();
-    markChanged();
+    const oldMeters = effectiveMeters();
+    const inheritedMeter = index ? oldMeters[index - 1] : current.meter;
+    const nextMeter = measureMeter.value || inheritedMeter;
+    const meterChanged = nextMeter !== oldMeters[index] || (!measureMeter.value && measure.meter !== null);
+    if (meterChanged && !changeMeter(index, nextMeter)) return;
+    const changed = meterChanged || measure.repeatStart !== measureRepeat.checked || measure.tempo !== tempo;
+    measure.repeatStart = measureRepeat.checked;
+    measure.tempo = tempo;
+    measureDialog.close();
+    if (changed) {
+      renderMeasures();
+      markChanged();
+      const start = partsElement.querySelectorAll(".progression-repeat-start")[index];
+      if (start) start.focus();
+    }
   });
   document.querySelector("#progression-add-part").addEventListener("click", () => {
-    current.parts.push(newPart(current.meter, current.parts.length + 1));
+    const active = effectiveMeters();
+    current.parts.push(newPart(active[active.length - 1], current.parts.length + 1));
     renderMeasures();
     markChanged();
     partsElement.lastElementChild.querySelector("input").focus();
   });
   document.querySelector("#progression-chord-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.querySelector("#progression-chord-confirm").addEventListener("click", confirmChord);
+  dialog.addEventListener("click", event => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX >= bounds.left && event.clientX <= bounds.right &&
+        event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
+    if (chordSearchInput.value.trim()) confirmChord();
+    else dialog.close();
+  });
   function setSelectedChord(label) {
     const { partIndex, measureIndex, beatIndex } = selectedBeat;
     const part = current.parts[partIndex];
-    part.measures[measureIndex].beats[beatIndex] = label;
-    renderMeasures();
-    markChanged();
+    if (part.measures[measureIndex].beats[beatIndex] !== label) {
+      part.measures[measureIndex].beats[beatIndex] = label;
+      renderMeasures();
+      markChanged();
+    }
     dialog.close();
     const measures = partsElement.querySelectorAll(".progression-part")[partIndex].querySelectorAll(".progression-measure");
     measures[measureIndex].querySelectorAll(".progression-beat")[beatIndex].focus();
   }
   chordSearchInput.addEventListener("input", renderChordSuggestions);
-  chordSearchInput.addEventListener("keydown", event => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
+  function confirmChord() {
     if (chordSearchInput.value.includes("/")) {
       const parts = chordSearchInput.value.trim().split("/");
       const { labels, message } = slashChordSuggestions(chordSearchInput.value.trim());
@@ -1895,6 +2264,11 @@ function initializeProgressions() {
       .some(term => normalizeSearchText(term) === query));
     if (exact || matches.length === 1) setSelectedChord((exact || matches[0]).label);
     else chordStatus.textContent = matches.length ? "Choisissez un accord proposé." : "Aucun accord trouvé.";
+  }
+  chordSearchInput.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    confirmChord();
   });
   clearChordButton.addEventListener("click", () => setSelectedChord(null));
   savedSelect.addEventListener("change", () => {
@@ -1905,7 +2279,7 @@ function initializeProgressions() {
     const name = current.name.trim();
     if (!name) {
       status.textContent = "Donnez un nom à votre suite avant de l’enregistrer.";
-      information.open = true;
+      showProgressionTab(document.querySelector("#progression-info-tab"));
       nameInput.focus();
       return;
     }
@@ -1946,7 +2320,9 @@ function initializeProgressions() {
   document.querySelector("#progression-new").addEventListener("click", () => {
     if (!confirmDiscard()) return;
     if (playback) stopPlayback("Lecture arrêtée.");
+    if (rangeDraft) cancelRangeSelection();
     clearMusicXmlDownload();
+    selectedParts.clear();
     current = newProgression();
     baseline = snapshot(current);
     savedVersion = null;
@@ -1955,7 +2331,7 @@ function initializeProgressions() {
     loadButton.disabled = true;
     deleteButton.disabled = true;
     status.textContent = "Nouvelle suite prête à être créée.";
-    information.open = true;
+    showProgressionTab(document.querySelector("#progression-info-tab"));
     nameInput.focus();
   });
   loadButton.addEventListener("click", () => {
@@ -1969,13 +2345,15 @@ function initializeProgressions() {
     }
     if (!confirmDiscard()) return;
     if (playback) stopPlayback("Lecture arrêtée.");
+    if (rangeDraft) cancelRangeSelection();
     clearMusicXmlDownload();
+    selectedParts.clear();
     const parts = item.parts
       ? item.parts.map(part => ({ name: part.name, measures: part.measures.map(measure => ({
-        beats: [...measure.beats], repeatStart: measure.repeatStart, repeatEnd: measure.repeatEnd,
+        beats: [...measure.beats], meter: measure.meter || null, tempo: measure.tempo === undefined ? null : measure.tempo, repeatStart: measure.repeatStart, repeatEnd: measure.repeatEnd,
         breakAfter: measure.breakAfter === true
       })) }))
-      : [{ name: "Partie 1", measures: item.measures.map(beats => ({ beats: [...beats], repeatStart: false, repeatEnd: false, breakAfter: false })) }];
+      : [{ name: "Partie 1", measures: item.measures.map(beats => ({ beats: [...beats], meter: null, tempo: null, repeatStart: false, repeatEnd: false, breakAfter: false })) }];
     current = { id: item.id, name: item.name, artist: item.artist === undefined ? "" : item.artist, meter: item.meter, capo: item.capo === undefined ? 0 : item.capo, parts };
     baseline = snapshot(current);
     savedVersion = JSON.stringify(item);
@@ -2033,14 +2411,18 @@ function initializeProgressions() {
 
   function setPlayerControls() {
     const phase = playback ? playback.phase : "stopped";
-    playButton.disabled = phase !== "stopped" && phase !== "paused";
+    playButton.disabled = Boolean(rangeDraft) || (phase !== "stopped" && phase !== "paused");
     const playLabel = phase === "paused" ? "Reprendre" : "Lecture";
     playButton.setAttribute("aria-label", playLabel);
     playButton.title = playLabel;
     pauseButton.disabled = phase !== "playing";
     stopButton.disabled = phase === "stopped";
-    [tempoInput, instrumentInput, repeatInput, scopeInput, playerPart, loopStart, loopEnd]
+    [tempoInput, instrumentInput, repeatInput, scopeInput, rangeSelectButton, ...playerParts.querySelectorAll("input")]
       .forEach(input => { input.disabled = phase !== "stopped"; });
+    playerGrid.querySelectorAll(".progression-measure").forEach(element => {
+      element.setAttribute("aria-disabled", String(phase !== "stopped"));
+      element.tabIndex = phase === "stopped" ? 0 : -1;
+    });
   }
 
   function stopPlayback(message) {
@@ -2054,6 +2436,7 @@ function initializeProgressions() {
     });
     player.context.close().catch(error => console.error("Impossible de fermer le lecteur audio :", error));
     partsElement.querySelectorAll(".progression-measure.playing").forEach(measure => measure.classList.remove("playing"));
+    playerGrid.querySelectorAll(".progression-measure.playing").forEach(measure => measure.classList.remove("playing"));
     playerPosition.textContent = "";
     playerStatus.textContent = message;
     setPlayerControls();
@@ -2152,7 +2535,7 @@ function initializeProgressions() {
       const gain = player.context.createGain();
       source.buffer = player.samples.get(midi);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.7 / Math.sqrt(pitches.length), start + 0.003);
+      gain.gain.linearRampToValueAtTime(1.3 / Math.sqrt(pitches.length), start + 0.003);
       source.connect(gain);
       gain.connect(player.context.destination);
       player.sources.add(source);
@@ -2168,7 +2551,7 @@ function initializeProgressions() {
     oscillator.type = "sine";
     oscillator.frequency.value = accented ? 1400 : 1000;
     gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(0.12, time + 0.003);
+    gain.gain.linearRampToValueAtTime(0.223, time + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
     oscillator.connect(gain);
     gain.connect(player.context.destination);
@@ -2188,6 +2571,13 @@ function initializeProgressions() {
       player.active = player.initial;
       changed = true;
     }
+    if (beat === 0 && player.scope === "parts" && player.previousBar !== null &&
+        barIndex > player.previousBar + 1) {
+      const inherited = player.inherited[barIndex];
+      player.active = inherited ? player.voicings.get(inherited) : null;
+      changed = true;
+    }
+    if (beat === 0) player.previousBar = barIndex;
     const label = bar.beats[beat];
     if (label) {
       player.active = player.voicings.get(label);
@@ -2199,7 +2589,7 @@ function initializeProgressions() {
     }
     if (metronomeInput.checked) playMetronome(player, time, beat === 0);
     player.highlights.push({ time, barIndex, beat });
-    player.nextTime += player.beatSeconds;
+    player.nextTime += 60 / player.tempos[barIndex];
     player.beat++;
     if (player.beat === bar.beats.length) {
       player.beat = 0;
@@ -2222,8 +2612,14 @@ function initializeProgressions() {
     }
     if (position) {
       if (player.highlighted !== position.barIndex) {
-        if (player.highlighted !== null) player.elements[player.highlighted].classList.remove("playing");
-        player.elements[position.barIndex].classList.add("playing");
+        if (player.highlighted !== null && player.elements[player.highlighted]) player.elements[player.highlighted].classList.remove("playing");
+        const element = player.elements[position.barIndex];
+        if (element) {
+          element.classList.add("playing");
+          if (!document.querySelector("#progression-player-panel").hidden) {
+            element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+          }
+        }
         player.highlighted = position.barIndex;
       }
       playerPosition.textContent = `Mesure ${position.barIndex + 1} · temps ${position.beat + 1}`;
@@ -2280,8 +2676,21 @@ function initializeProgressions() {
   }
 
   scopeInput.addEventListener("change", () => {
-    playerPartField.hidden = scopeInput.value !== "part";
-    loopRange.hidden = scopeInput.value !== "range";
+    rangeDraft = null;
+    rangeSelectButton.textContent = "Choisir sur la grille";
+    rangeHint.textContent = "";
+    if (scopeInput.value === "range") {
+      beginRangeSelection(previousScope);
+      return;
+    }
+    previousScope = scopeInput.value;
+    updateScopeControls();
+    renderPlayerGrid();
+    setPlayerControls();
+  });
+  rangeSelectButton.addEventListener("click", () => {
+    if (rangeDraft) cancelRangeSelection();
+    else beginRangeSelection();
   });
   playButton.addEventListener("click", async () => {
     if (playback && playback.phase === "paused") {
@@ -2311,29 +2720,49 @@ function initializeProgressions() {
     }
     const bars = current.parts.flatMap(part => part.measures);
     const scope = scopeInput.value;
-    const partIndex = Number(playerPart.value);
-    const start = scope === "part"
-      ? current.parts.slice(0, partIndex).reduce((sum, part) => sum + part.measures.length, 0)
-      : Number(loopStart.value);
-    const end = scope === "part" ? start + current.parts[partIndex].measures.length - 1 : Number(loopEnd.value);
+    const start = rangeStart;
+    const end = rangeEnd;
+    if (scope === "parts" && !current.parts.some(part => selectedParts.has(part))) {
+      playerStatus.textContent = "Sélectionnez au moins une partie à lire.";
+      return;
+    }
     if (scope === "range" && start > end) {
       playerStatus.textContent = "La mesure de début doit précéder ou égaler la mesure de fin.";
-      loopStart.focus();
+      rangeSelectButton.focus();
       return;
     }
     let player;
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio) throw new Error("Le son n’est pas disponible dans ce navigateur.");
-      const order = scope === "part"
-        ? playbackOrder(bars.slice(start, end + 1), false, 0, 0).map(index => index + start)
-        : playbackOrder(bars, scope === "range", start, end);
+      let order;
+      if (scope === "parts") {
+        order = [];
+        let offset = 0;
+        let runStart = null;
+        current.parts.forEach((part, index) => {
+          if (selectedParts.has(part) && runStart === null) runStart = offset;
+          offset += part.measures.length;
+          if (runStart !== null && (index === current.parts.length - 1 || !selectedParts.has(current.parts[index + 1]))) {
+            order.push(...playbackOrder(bars.slice(runStart, offset), false, 0, 0).map(bar => bar + runStart));
+            runStart = null;
+          }
+        });
+      } else {
+        order = playbackOrder(bars, scope === "range", start, end);
+      }
+      const inherited = [];
+      let lastChord = null;
+      bars.forEach(bar => {
+        inherited.push(lastChord);
+        bar.beats.forEach(label => { if (label) lastChord = label; });
+      });
       player = {
         context: new Audio(), phase: "starting", sources: new Set(), voice: null,
-        bars, limited: scope !== "all", repeat: repeatInput.checked, order, instrument: instrumentInput.value,
-        orderIndex: 0, beat: 0, beatSeconds: 60 / tempo, voicings: new Map(), samples: new Map(),
+        bars, scope, inherited, limited: scope !== "all", repeat: repeatInput.checked, order, instrument: instrumentInput.value,
+        orderIndex: 0, beat: 0, tempos: effectiveTempos(tempo), voicings: new Map(), samples: new Map(),
         initial: null, active: null, nextTime: 0, finishedAt: null, highlights: [],
-        highlighted: null, elements: [...partsElement.querySelectorAll(".progression-measure")]
+        previousBar: null, highlighted: null, elements: Object.fromEntries([...playerGrid.querySelectorAll(".progression-measure")].map(element => [Number(element.dataset.barIndex), element]))
       };
       playback = player;
       setPlayerControls();
@@ -2341,19 +2770,19 @@ function initializeProgressions() {
       await player.context.resume();
       if (playback !== player) return;
       if (player.context.state !== "running") throw new Error("Le navigateur n’a pas autorisé le son.");
-      let inherited = null;
-      if (player.limited && !bars[start].beats[0]) {
-        bars.slice(0, start).forEach(bar => bar.beats.forEach(label => { if (label) inherited = label; }));
-      }
+      const initialLabel = player.limited && !bars[order[0]].beats[0] ? inherited[order[0]] : null;
       const labels = new Set(player.order.flatMap(index => bars[index].beats.filter(Boolean)));
-      if (inherited) labels.add(inherited);
+      if (initialLabel) labels.add(initialLabel);
+      if (scope === "parts") order.forEach((bar, index) => {
+        if (index && bar > order[index - 1] + 1 && inherited[bar] && !bars[bar].beats[0]) labels.add(inherited[bar]);
+      });
       if (!labels.size) throw new Error("Ajoutez au moins un accord dans la zone à lire.");
       labels.forEach(label => {
         const voicing = progressionVoicing(resolveProgressionChord(label));
         player.voicings.set(label, voicing.flatMap((fret, index) =>
           fret === null ? [] : [strings[index].midi + current.capo + fret]).sort((a, b) => a - b));
       });
-      if (inherited) player.initial = player.voicings.get(inherited);
+      if (initialLabel) player.initial = player.voicings.get(initialLabel);
       await preparePlayerSamples(player);
       if (playback !== player) return;
       if (player.context.state !== "running") throw new Error("Le son n’est plus disponible dans ce navigateur.");
@@ -2523,8 +2952,14 @@ function initializeProgressions() {
     add(midiInstrument, "midi-channel", 1);
     add(midiInstrument, "midi-program", 25);
     const part = add(score, "part", undefined, { id: "P1" });
-    const [numerator, denominator] = current.meter.split("/").map(Number);
-    const beatDuration = denominator === 8 ? 3 : 2;
+    const activeMeters = effectiveMeters();
+    const bars = current.parts.flatMap(section => section.measures);
+    const hasTempoChanges = bars.some(bar => bar.tempo !== null);
+    const initialTempo = Number(tempoInput.value);
+    if (hasTempoChanges && (!tempoInput.value || !Number.isInteger(initialTempo) || initialTempo < 40 || initialTempo > 240)) {
+      throw new Error("Choisissez un tempo initial entier entre 40 et 240 dans le Player.");
+    }
+    const activeTempos = effectiveTempos(hasTempoChanges ? initialTempo : null);
     let activeChord = null;
     const voicingCache = new Map();
     const timeline = current.parts.flatMap(section => section.measures.flatMap(bar =>
@@ -2539,36 +2974,42 @@ function initializeProgressions() {
     let beatNumber = 0;
     let number = 0;
     let previousBreak = false;
+    let previousMeter = null;
     current.parts.forEach((section, sectionIndex) => {
       section.measures.forEach((bar, barIndex) => {
         const measure = add(part, "measure", undefined, { number: String(++number) });
+        const meter = activeMeters[number - 1];
+        const [numerator, denominator] = meter.split("/").map(Number);
+        const beatDuration = denominator === 8 ? 3 : 2;
         if (previousBreak || (sectionIndex > 0 && barIndex === 0)) {
           add(measure, "print", undefined, { "new-system": "yes" });
         }
-        if (number === 1) {
+        if (number === 1 || meter !== previousMeter) {
           const attributes = add(measure, "attributes");
-          add(attributes, "divisions", 2);
+          if (number === 1) add(attributes, "divisions", 2);
           const time = add(attributes, "time");
           add(time, "beats", numerator);
           add(time, "beat-type", denominator);
-          add(attributes, "staves", 2);
-          const clef = add(attributes, "clef", undefined, { number: "1" });
-          add(clef, "sign", "G");
-          add(clef, "line", 2);
-          const tabClef = add(attributes, "clef", undefined, { number: "2" });
-          add(tabClef, "sign", "TAB");
-          add(tabClef, "line", 5);
-          const tabDetails = add(attributes, "staff-details", undefined, { number: "2" });
-          add(tabDetails, "staff-lines", 6);
-          strings.forEach((string, index) => {
-            const tuning = add(tabDetails, "staff-tuning", undefined, { line: String(index + 1) });
-            add(tuning, "tuning-step", string.note);
-            add(tuning, "tuning-octave", Math.floor(string.midi / 12) - 1);
-          });
-          if (current.capo) add(tabDetails, "capo", current.capo);
-          const transpose = add(attributes, "transpose");
-          add(transpose, "chromatic", 0);
-          add(transpose, "octave-change", -1);
+          if (number === 1) {
+            add(attributes, "staves", 2);
+            const clef = add(attributes, "clef", undefined, { number: "1" });
+            add(clef, "sign", "G");
+            add(clef, "line", 2);
+            const tabClef = add(attributes, "clef", undefined, { number: "2" });
+            add(tabClef, "sign", "TAB");
+            add(tabClef, "line", 5);
+            const tabDetails = add(attributes, "staff-details", undefined, { number: "2" });
+            add(tabDetails, "staff-lines", 6);
+            strings.forEach((string, index) => {
+              const tuning = add(tabDetails, "staff-tuning", undefined, { line: String(index + 1) });
+              add(tuning, "tuning-step", string.note);
+              add(tuning, "tuning-octave", Math.floor(string.midi / 12) - 1);
+            });
+            if (current.capo) add(tabDetails, "capo", current.capo);
+            const transpose = add(attributes, "transpose");
+            add(transpose, "chromatic", 0);
+            add(transpose, "octave-change", -1);
+          }
         }
         if (bar.repeatStart) {
           const barline = add(measure, "barline", undefined, { location: "left" });
@@ -2576,6 +3017,20 @@ function initializeProgressions() {
         }
         if (barIndex === 0) addDirection(measure, "rehearsal", section.name.trim() || `Partie ${sectionIndex + 1}`);
         if (number === 1 && current.capo) addDirection(measure, "words", `Capo ${current.capo}`);
+        const tempo = activeTempos[number - 1];
+        const unitChanged = previousMeter && previousMeter.split("/")[1] !== String(denominator);
+        const restoreTempo = number === 1 || bar.repeatStart || (number > 1 && bars[number - 2].repeatEnd);
+        if (tempo !== null && (bar.tempo !== null || unitChanged || restoreTempo)) {
+          const direction = add(measure, "direction", undefined, { placement: "above" });
+          const metronome = add(add(direction, "direction-type"), "metronome", undefined,
+            bar.tempo === null && !unitChanged ? { "print-object": "no" } : undefined);
+          add(metronome, "beat-unit", "quarter");
+          if (denominator === 8) add(metronome, "beat-unit-dot");
+          add(metronome, "per-minute", tempo);
+          add(direction, "staff", 1);
+          add(direction, "sound", undefined, { tempo: String(tempo * (denominator === 8 ? 1.5 : 1)) });
+        }
+        previousMeter = meter;
         const segments = [];
         let position = 0;
         while (position < bar.beats.length) {
@@ -2668,6 +3123,52 @@ function initializeProgressions() {
     }
   });
 
+  function createScoreMeasure(measure, meterValue, showMeter, tempoValue = measure.tempo) {
+    const bar = document.createElement("div");
+    bar.className = "print-measure";
+    if (showMeter) {
+      const meter = document.createElement("span");
+      meter.className = "print-meter";
+      const [numerator, denominator] = meterValue.split("/");
+      const top = document.createElement("span");
+      const bottom = document.createElement("span");
+      top.textContent = numerator;
+      bottom.textContent = denominator;
+      meter.append(top, bottom);
+      meter.setAttribute("aria-label", meterValue);
+      bar.appendChild(meter);
+    }
+    const start = document.createElement("span");
+    start.className = `print-barline print-start${measure.repeatStart ? " print-repeat" : ""}`;
+    start.setAttribute("aria-label", measure.repeatStart ? "Début de reprise" : "Début de mesure");
+    start.setAttribute("role", "img");
+    const beats = document.createElement("div");
+    beats.className = "print-beats";
+    beats.style.setProperty("--beat-count", String(measure.beats.length));
+    measure.beats.forEach((chord, beatIndex) => {
+      if (!chord) return;
+      const beat = document.createElement("span");
+      const nextChord = measure.beats.findIndex((value, index) => index > beatIndex && value);
+      const end = nextChord === -1 ? measure.beats.length : nextChord;
+      beat.style.gridColumn = `${beatIndex + 1} / ${end + 1}`;
+      beat.textContent = chord;
+      beats.appendChild(beat);
+    });
+    const end = document.createElement("span");
+    end.className = `print-barline print-end${measure.repeatEnd ? " print-repeat" : ""}`;
+    end.setAttribute("aria-label", measure.repeatEnd ? "Fin de reprise" : "Fin de mesure");
+    end.setAttribute("role", "img");
+    bar.appendChild(start);
+    if (tempoValue !== null) {
+      const tempo = document.createElement("span");
+      tempo.className = "print-tempo";
+      tempo.textContent = `${tempoValue} BPM`;
+      bar.appendChild(tempo);
+    }
+    bar.append(beats, end);
+    return bar;
+  }
+
   function renderPrint() {
     printElement.replaceChildren();
     const title = document.createElement("h1");
@@ -2687,6 +3188,9 @@ function initializeProgressions() {
       capo.textContent = `Capo ${"X".repeat(Math.floor(current.capo / 10))}${units[current.capo % 10]}`;
       printElement.appendChild(capo);
     }
+    let previousMeter = null;
+    let measureNumber = 0;
+    const activeMeters = effectiveMeters();
     current.parts.forEach((part, partIndex) => {
       const section = document.createElement("section");
       section.className = "print-part";
@@ -2697,37 +3201,9 @@ function initializeProgressions() {
       row.className = "print-row";
       section.appendChild(row);
       part.measures.forEach((measure, measureIndex) => {
-        const bar = document.createElement("div");
-        bar.className = "print-measure";
-        const start = document.createElement("span");
-        start.className = `print-barline print-start${measure.repeatStart ? " print-repeat" : ""}`;
-        const beats = document.createElement("div");
-        beats.className = "print-beats";
-        beats.style.setProperty("--beat-count", String(measure.beats.length));
-        measure.beats.forEach((chord, beatIndex) => {
-          if (!chord) return;
-          const beat = document.createElement("span");
-          const nextChord = measure.beats.findIndex((value, index) => index > beatIndex && value);
-          const end = nextChord === -1 ? measure.beats.length : nextChord;
-          beat.style.gridColumn = `${beatIndex + 1} / ${end + 1}`;
-          beat.textContent = chord;
-          beats.appendChild(beat);
-        });
-        const end = document.createElement("span");
-        end.className = `print-barline print-end${measure.repeatEnd ? " print-repeat" : ""}`;
-        if (partIndex === 0 && measureIndex === 0) {
-          const meter = document.createElement("span");
-          meter.className = "print-meter";
-          const [numerator, denominator] = current.meter.split("/");
-          const top = document.createElement("span");
-          const bottom = document.createElement("span");
-          top.textContent = numerator;
-          bottom.textContent = denominator;
-          meter.append(top, bottom);
-          meter.setAttribute("aria-label", current.meter);
-          bar.appendChild(meter);
-        }
-        bar.append(start, beats, end);
+        const meterValue = activeMeters[measureNumber++];
+        const bar = createScoreMeasure(measure, meterValue, meterValue !== previousMeter);
+        previousMeter = meterValue;
         row.appendChild(bar);
         if (measure.breakAfter && measureIndex < part.measures.length - 1) {
           row = document.createElement("div");
