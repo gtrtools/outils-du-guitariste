@@ -1380,7 +1380,6 @@ function initializeProgressions() {
   const metronomeInput = document.querySelector("#progression-metronome");
   const repeatInput = document.querySelector("#progression-repeat");
   const scopeInput = document.querySelector("#progression-scope");
-  const scopeHelp = document.querySelector("#progression-scope-help");
   const playerPartField = document.querySelector("#progression-player-part-field");
   const playerParts = document.querySelector("#progression-player-parts");
   const playerGrid = document.querySelector("#progression-player-grid");
@@ -1397,7 +1396,6 @@ function initializeProgressions() {
   let rangeStart = 0;
   let rangeEnd = 0;
   let measureCount = 0;
-  let previousScope = scopeInput.value;
   const soundBanks = new Map();
   let musicXmlUrl = null;
   let current = newProgression();
@@ -1426,6 +1424,9 @@ function initializeProgressions() {
         : (index + (event.key === "ArrowRight" ? 1 : -1) + progressionTabs.length) % progressionTabs.length;
       showProgressionTab(progressionTabs[next]);
       progressionTabs[next].focus();
+    });
+    document.querySelector('[data-panel-target="progression-panel"]').addEventListener("click", () => {
+      showProgressionTab(document.querySelector("#progression-info-tab"));
     });
   });
   function newMeasure(meter) {
@@ -1692,13 +1693,15 @@ function initializeProgressions() {
   function renderPlayerGrid() {
     playerGrid.replaceChildren();
     const activeMeters = effectiveMeters();
-    const activeTempos = effectiveTempos();
+    const initialTempo = tempoInput.value && tempoInput.validity.valid ? Number(tempoInput.value) : null;
+    const activeTempos = effectiveTempos(initialTempo);
     const start = rangeStart;
     const end = rangeEnd;
     let number = 0;
     let previousMeter = null;
     let previousTempo = null;
     current.parts.forEach((part, partIndex) => {
+      const intersectsRange = number <= end && number + part.measures.length - 1 >= start;
       const section = document.createElement("section");
       section.className = "player-score-part";
       const title = document.createElement("h3");
@@ -1708,7 +1711,7 @@ function initializeProgressions() {
       part.measures.forEach(measure => {
         const index = number++;
         if (!rangeDraft && ((scopeInput.value === "parts" && !selectedParts.has(part)) ||
-            (scopeInput.value === "range" && (index < start || index > end)))) return;
+            (scopeInput.value === "range" && !intersectsRange))) return;
         const meter = activeMeters[index];
         const tempo = activeTempos[index];
         const shownTempo = measure.tempo !== null || tempo !== previousTempo ? tempo : null;
@@ -1744,14 +1747,12 @@ function initializeProgressions() {
   function updateScopeControls() {
     playerPartField.hidden = scopeInput.value !== "parts";
     loopRange.hidden = scopeInput.value !== "range";
-    scopeHelp.hidden = scopeInput.value !== "range";
   }
 
   function beginRangeSelection(restoreScope = scopeInput.value) {
     if (playback || rangeDraft) return;
     rangeDraft = { first: null, scope: restoreScope, start: rangeStart, end: rangeEnd };
     scopeInput.value = "range";
-    previousScope = "range";
     updateScopeControls();
     rangeSelectButton.textContent = "Annuler la sélection";
     rangeHint.textContent = "Choisissez la première mesure sur la grille.";
@@ -1762,7 +1763,6 @@ function initializeProgressions() {
   function cancelRangeSelection() {
     if (!rangeDraft) return;
     scopeInput.value = rangeDraft.scope;
-    previousScope = rangeDraft.scope;
     rangeStart = Math.min(rangeDraft.start, measureCount - 1);
     rangeEnd = Math.min(rangeDraft.end, measureCount - 1);
     rangeDraft = null;
@@ -2163,13 +2163,13 @@ function initializeProgressions() {
       playerFallbackTempo = tempoInput.value;
     } else if (tempoInput.value && tempoInput.validity.valid && Number(tempoInput.value) !== firstMeasure.tempo) {
       firstMeasure.tempo = Number(tempoInput.value);
-      renderPlayerGrid();
       markChanged();
     }
     const indications = partsElement.querySelector(".progression-measure-indications");
     if (indications) {
       indications.textContent = measureIndications(firstMeasure, effectiveMeters()[0], true);
     }
+    renderPlayerGrid();
   });
   function openMeasureSettings(measure, index, number) {
     selectedMeasure = { measure, index };
@@ -2535,7 +2535,7 @@ function initializeProgressions() {
       const gain = player.context.createGain();
       source.buffer = player.samples.get(midi);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(1.3 / Math.sqrt(pitches.length), start + 0.003);
+      gain.gain.linearRampToValueAtTime(1.95 / Math.sqrt(pitches.length), start + 0.003);
       source.connect(gain);
       gain.connect(player.context.destination);
       player.sources.add(source);
@@ -2551,7 +2551,7 @@ function initializeProgressions() {
     oscillator.type = "sine";
     oscillator.frequency.value = accented ? 1400 : 1000;
     gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(0.223, time + 0.003);
+    gain.gain.linearRampToValueAtTime(0.3345, time + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
     oscillator.connect(gain);
     gain.connect(player.context.destination);
@@ -2679,11 +2679,6 @@ function initializeProgressions() {
     rangeDraft = null;
     rangeSelectButton.textContent = "Choisir sur la grille";
     rangeHint.textContent = "";
-    if (scopeInput.value === "range") {
-      beginRangeSelection(previousScope);
-      return;
-    }
-    previousScope = scopeInput.value;
     updateScopeControls();
     renderPlayerGrid();
     setPlayerControls();
@@ -3169,6 +3164,103 @@ function initializeProgressions() {
     return bar;
   }
 
+  function layoutPrintMeasures() {
+    const probe = printElement.cloneNode(true);
+    Object.assign(probe.style, {
+      display: "block", position: "absolute", left: "-10000px", top: "0",
+      width: "190mm", visibility: "hidden"
+    });
+    document.body.appendChild(probe);
+    let plans;
+    try {
+      const rows = [...probe.querySelectorAll(".print-row")];
+      const gutter = parseFloat(getComputedStyle(rows[0]).paddingLeft);
+      const available = Math.floor(rows[0].clientWidth - gutter);
+      const minWidth = Math.ceil(gutter * 30 / 7);
+      const requirements = rows.map(row => [...row.children].map(measure => {
+        const beats = measure.querySelector(".print-beats");
+        const fits = width => {
+          measure.style.width = `${width}px`;
+          return beats.scrollWidth <= beats.clientWidth &&
+            [...beats.children].every(chord => chord.scrollWidth <= chord.clientWidth);
+        };
+        let low = minWidth;
+        let high = available;
+        if (!fits(high)) throw new Error("Une mesure contient trop d’accords pour tenir sur une ligne du PDF.");
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (fits(middle)) high = middle;
+          else low = middle + 1;
+        }
+        return { width: low, meter: measure.classList.contains("print-has-meter") };
+      }));
+      for (let count = 4; count >= 2; count--) {
+        const widths = Array(count).fill(0);
+        const gaps = Array(count).fill(false);
+        requirements.forEach(row => row.forEach((measure, index) => {
+          const column = index % count;
+          widths[column] = Math.max(widths[column], measure.width);
+          if (column && measure.meter) gaps[column] = true;
+        }));
+        const total = widths.reduce((sum, width) => sum + width, 0) +
+          gaps.filter(Boolean).length * gutter;
+        if (total > available) continue;
+        plans = requirements.map(row => {
+          const groups = [];
+          for (let index = 0; index < row.length; index += count) {
+            groups.push(row.slice(index, index + count).map((measure, column) => ({
+              width: widths[column], gap: gaps[column]
+            })));
+          }
+          return groups;
+        });
+        break;
+      }
+      if (!plans) {
+        plans = requirements.map(row => {
+          const groups = [];
+          let group = [];
+          let used = 0;
+          row.forEach(measure => {
+            let gap = group.length > 0 && measure.meter;
+            if (group.length === 4 || used + measure.width + (gap ? gutter : 0) > available) {
+              groups.push(group);
+              group = [];
+              used = 0;
+              gap = false;
+            }
+            group.push({ width: measure.width, gap });
+            used += measure.width + (gap ? gutter : 0);
+          });
+          if (group.length) groups.push(group);
+          return groups;
+        });
+      }
+    } finally {
+      probe.remove();
+    }
+    printElement.querySelectorAll(".print-row").forEach((row, rowIndex) => {
+      const measures = [...row.children];
+      let previous = row;
+      let offset = 0;
+      plans[rowIndex].forEach((group, groupIndex) => {
+        if (groupIndex) {
+          const next = document.createElement("div");
+          next.className = "print-row";
+          previous.after(next);
+          previous = next;
+        }
+        group.forEach((layout, index) => {
+          const measure = measures[offset + index];
+          measure.style.width = `${layout.width}px`;
+          measure.style.marginLeft = layout.gap ? "7mm" : "0";
+          previous.appendChild(measure);
+        });
+        offset += group.length;
+      });
+    });
+  }
+
   function renderPrint() {
     printElement.replaceChildren();
     const title = document.createElement("h1");
@@ -3203,6 +3295,7 @@ function initializeProgressions() {
       part.measures.forEach((measure, measureIndex) => {
         const meterValue = activeMeters[measureNumber++];
         const bar = createScoreMeasure(measure, meterValue, meterValue !== previousMeter);
+        if (bar.querySelector(".print-meter")) bar.classList.add("print-has-meter");
         previousMeter = meterValue;
         row.appendChild(bar);
         if (measure.breakAfter && measureIndex < part.measures.length - 1) {
@@ -3213,6 +3306,7 @@ function initializeProgressions() {
       });
       printElement.appendChild(section);
     });
+    layoutPrintMeasures();
   }
   function preparePrint() {
     if (document.querySelector("#progression-panel").hidden) {
@@ -3275,7 +3369,7 @@ function initializeProgressions() {
     } catch (error) {
       if (preview && !preview.closed) preview.close();
       console.error("Impossible de créer le PDF :", error);
-      status.textContent = "Impossible de créer ou d’ouvrir le PDF.";
+      status.textContent = `Impossible de créer ou d’ouvrir le PDF : ${error.message}`;
     } finally {
       exportButton.disabled = false;
     }

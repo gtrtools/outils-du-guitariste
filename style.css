@@ -421,7 +421,7 @@ body.colorblind-enabled .chord-diagram .diagram-open-shape { display: block; }
 .progression-saves { margin-bottom: 20px; }
 .progression-player-parts { min-width: 0; padding: 8px; border: 1px solid #654d31; border-radius: 8px; color: var(--paper); }
 .progression-player-parts .progression-loop-toggle { margin: 4px 0; }
-.player-score-help { margin: 8px 0; font-size: .8rem; }
+.player-score-help { flex-basis: 100%; margin: 0; font-size: .8rem; }
 #progression-player-grid { contain: inline-size; padding: 18px; border-radius: 12px; background: #fff; color: #000; font: 1rem Arial, sans-serif; }
 #progression-player-grid .player-score-part { margin: 0 0 24px; }
 #progression-player-grid .player-score-part:last-child { margin-bottom: 0; }
@@ -457,7 +457,6 @@ body.colorblind-enabled .chord-diagram .diagram-open-shape { display: block; }
 .progression-player-settings .progression-fields:not([hidden]) { display: contents; }
 .progression-player-settings .progression-fields label { flex: 1 1 150px; }
 .progression-player-settings label[for="progression-tempo"] { flex: 0 0 100px; }
-.progression-scope-help { color: var(--muted); font-weight: 400; }
 .progression-player-parts { flex: 1 1 100%; }
 .progression-range-select { min-height: 42px; }
 .progression-fields label[hidden] { display: none; }

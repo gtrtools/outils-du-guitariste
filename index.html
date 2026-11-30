@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
   <!-- Changer la version des fichiers modifiés à chaque mise en ligne. -->
-  <link rel="stylesheet" href="style.css?v=20261130-37">
+  <link rel="stylesheet" href="style.css?v=20261130-38">
   <style id="progression-print-styles">
     #progression-print { display: none; width: 100%; color: #000; background: #fff; font: 11pt Arial, sans-serif; }
     #progression-print h1 { margin: 0 0 5mm; color: #000; font: bold 20pt Arial, sans-serif; letter-spacing: normal; text-align: center; }
@@ -18,16 +18,16 @@
     #progression-print .print-capo { margin: 0 0 4mm; color: #000; font-weight: bold; }
     #progression-print .print-part { margin: 0 0 6mm; }
     #progression-print .print-part h2 { margin: 0 0 2mm; color: #000; font-size: 12pt; break-after: avoid; }
-    #progression-print .print-row { display: flex; flex-wrap: wrap; margin-bottom: 2mm; break-inside: avoid; }
-    #progression-print .print-measure { display: flex; flex: 0 0 auto; width: max-content; min-width: 32mm; max-width: 100%; min-height: 10mm; color: #000; break-inside: avoid; }
-    #progression-print .print-meter { display: flex; flex-direction: column; justify-content: center; padding: 0 1mm; font: bold 10pt/1 Arial, sans-serif; text-align: center; }
-    #progression-print .print-tempo { align-self: center; padding: 0 1mm; white-space: nowrap; font: bold 8pt Arial, sans-serif; }
-    #progression-print .print-beats { display: grid; grid-template-columns: repeat(var(--beat-count), minmax(max-content, 1fr)); flex: 1; align-items: center; min-width: 0; }
-    #progression-print .print-beats span { padding: 0 1mm; text-align: left; white-space: nowrap; font-weight: bold; font-size: 10pt; }
+    #progression-print .print-row { position: relative; display: flex; flex-wrap: nowrap; padding: 4mm 0 0 7mm; margin-bottom: 2mm; break-inside: avoid; }
+    #progression-print .print-measure { position: relative; display: flex; flex: 0 0 auto; width: 25%; min-width: 0; min-height: 10mm; color: #000; break-inside: avoid; }
+    #progression-print .print-meter { position: absolute; top: 0; bottom: 0; left: -7mm; display: flex; flex-direction: column; justify-content: center; width: 7mm; padding: 0 1mm; font: bold 10pt/1 Arial, sans-serif; text-align: center; }
+    #progression-print .print-tempo { position: absolute; top: -4mm; left: 0; padding: 0 1mm; white-space: nowrap; font: bold 8pt Arial, sans-serif; }
+    #progression-print .print-beats { order: 3; display: grid; grid-template-columns: repeat(var(--beat-count), minmax(0, 1fr)); flex: 1; align-items: center; min-width: 0; }
+    #progression-print .print-beats span { min-width: 0; padding: 0 1mm; text-align: left; white-space: nowrap; font-weight: bold; font-size: 10pt; }
     #progression-print .print-barline { position: relative; flex: 0 0 6px; color: #000; }
     #progression-print .print-barline.print-repeat { flex-basis: 12px; }
     #progression-print .print-start { border-left: 1px solid #000; }
-    #progression-print .print-end { border-right: 1px solid #000; transform: translateX(1px); }
+    #progression-print .print-end { order: 4; border-right: 1px solid #000; transform: translateX(1px); }
     #progression-print .print-repeat::before { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     #progression-print .print-start.print-repeat::before { left: 2px; }
     #progression-print .print-end.print-repeat::before { right: 2px; }
@@ -351,8 +351,8 @@
       <div id="progression-info-panel" role="tabpanel" aria-labelledby="progression-info-tab">
         <div class="progression-saves">
           <div class="progression-actions progression-file-actions">
-            <button class="progression-button progression-primary" id="progression-save" type="button">Enregistrer la suite</button>
             <button class="progression-button" id="progression-new" type="button">Nouvelle suite</button>
+            <button class="progression-button progression-primary" id="progression-save" type="button">Enregistrer la suite</button>
             <button class="progression-button" id="progression-export" type="button">Exporter en PDF</button>
             <button class="progression-button" id="progression-export-musicxml" type="button">Exporter en MusicXML</button>
           </div>
@@ -381,7 +381,11 @@
         </div>
       </div>
       <div id="progression-editor-panel" role="tabpanel" aria-labelledby="progression-editor-tab" hidden>
-      <p class="dictionary-intro">Cliquez dans une mesure pour choisir un accord. Il dure jusqu’au prochain accord, même dans la mesure suivante. Cliquez au début d’une mesure pour régler la reprise, la signature ou le tempo.</p>
+      <details class="explanation-theory">
+        <summary>Explication</summary>
+        <p class="chord-theory">Cliquez dans une mesure pour choisir un accord. Il dure jusqu’au prochain accord, même dans la mesure suivante. Cliquez au début d’une mesure pour régler la reprise, la signature ou le tempo.</p>
+      </details>
+      <p class="chord-theory">Sur téléphone, utilisez le mode paysage pour faciliter l’écriture de votre suite d’accords.</p>
         <div class="progression-fields">
           <label for="progression-meter">Signature rythmique initiale
             <select id="progression-meter">
@@ -402,9 +406,10 @@
         <p class="chord-theory">Cliquez sur la barre au début d’une mesure pour régler le début de reprise, la signature ou le tempo. La signature et le tempo s’appliquent jusqu’au prochain changement ; effacez le tempo pour reprendre la valeur précédente. Avant le premier changement, le tempo est celui du Player. Les parties peuvent être réduites.</p>
         <p class="chord-theory">Cliquez sur la barre à droite d’une mesure pour ajouter ou retirer une fin de reprise.</p>
         <p class="chord-theory">Utilisez ↵ après une mesure pour commencer une nouvelle ligne, puis ↑ sur la mesure suivante pour annuler ce retour.</p>
+        <p class="chord-theory">Dans le PDF, les signatures rythmiques précèdent les barres. La largeur des mesures et leur nombre par ligne s’adaptent aux accords, et les retours à la ligne choisis sont conservés.</p>
         <p class="chord-theory">L’export MusicXML contient la partition et une tablature avec des doigtés calculés automatiquement ; certaines notes non essentielles peuvent être omises. Le capodastre ne transpose pas les accords ; les cases sont comptées depuis le capodastre.</p>
         <p class="chord-theory">Le lecteur peut jouer toute la suite, les parties sélectionnées ou une plage de mesures, une fois ou indéfiniment. Les reprises sont respectées pour la suite entière ou les parties sélectionnées, mais ignorées pour une plage de mesures. Modifier la suite arrête la lecture.</p>
-        <p class="chord-theory">Dans le Player, cliquez ou appuyez sur deux mesures pour choisir une plage continue.</p>
+        <p class="chord-theory">Dans le Player, cliquez ou appuyez sur deux mesures pour choisir une plage continue. Les parties concernées restent affichées en entier, mais seules les mesures sélectionnées sont jouées.</p>
         <p class="chord-theory">Le métronome est facultatif. Le tempo en BPM compte les temps indiqués ci-dessus : en 6/8, 9/8 et 12/8, il compte les noires pointées.</p>
         <p class="chord-theory">Si un tempo est défini sur la première mesure, le modifier dans le Player modifie aussi la suite. Sinon, le tempo initial est un réglage du Player et n’est pas enregistré avec la suite. Il sert de tempo initial aux exports MusicXML contenant des changements de tempo.</p>
         <p class="chord-theory">Sons : FluidR3_GM de Frank Wen et contributeurs, conversion MP3 par Benjamin Gleitzman, <a href="https://creativecommons.org/licenses/by/3.0/us/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>. <a href="assets/sounds/LICENSE.txt" target="_blank" rel="noopener noreferrer">Crédits et licence</a>.</p>
@@ -433,15 +438,16 @@
                 <select id="progression-scope">
                   <option value="all">Toute la suite</option>
                   <option value="parts">Parties sélectionnées</option>
-                  <option value="range">Sélectionner les mesures de départ et de fin sur la grille</option>
+                  <option value="range" hidden disabled>Plage de mesures</option>
                 </select>
-                <span class="progression-scope-help" id="progression-scope-help" hidden>Sélectionnez les mesures de départ et de fin sur la grille.</span>
               </label>
             </div>
+            <p class="chord-theory player-score-help">Ou choisissez deux mesures sur la grille pour lire une plage.</p>
             <fieldset id="progression-player-part-field" class="progression-player-parts" hidden><legend>Parties à jouer</legend><div id="progression-player-parts"></div></fieldset>
             <div class="progression-fields" id="progression-loop-range" hidden>
               <button class="progression-button progression-range-select" id="progression-range-select" type="button">Choisir sur la grille</button>
             </div>
+            <p class="progression-status" id="progression-range-hint" role="status" aria-live="polite"></p>
           </div>
         </div>
         <div class="progression-player-header">
@@ -457,8 +463,6 @@
         <p class="chord-theory" id="progression-player-position"></p>
         <p class="progression-status" id="progression-player-status" role="status" aria-live="polite"></p>
       </section>
-      <p class="chord-theory player-score-help">Choisissez deux mesures sur la grille pour lire une plage. Si nécessaire, faites défiler horizontalement.</p>
-      <p class="progression-status" id="progression-range-hint" role="status" aria-live="polite"></p>
       <div id="progression-player-grid" aria-label="Grille à lire"></div>
       </div>
     </section>
@@ -513,7 +517,7 @@
   <section id="progression-print" aria-label="Suite d’accords à imprimer"></section>
 
   <script src="vendor/html2pdf.bundle.min.js?v=0.14.0"></script>
-  <script src="app.js?v=20261130-48"></script>
+  <script src="app.js?v=20261130-55"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" })
